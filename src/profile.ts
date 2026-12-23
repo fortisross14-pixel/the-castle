@@ -38,6 +38,12 @@ export function loadProfile(raw: any = get(KEY)): Profile {
   if ((p.breed === 'rime' && !p.stars.rime) || (p.breed === 'volt' && !p.stars.volt)) p.breed = 'cinder';
   return p;
 }
+/** Progress as text, to carry to another device or to the installed game. */
+export const toCode = (p: Profile) => 'WYRM1.' + btoa(unescape(encodeURIComponent(JSON.stringify(p))));
+export function fromCode(t: string): Profile | null {
+  const m = t.replace(/\s+/g, '').match(/WYRM1\.([A-Za-z0-9+/=]+)/); if (!m) return null;
+  try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1])))); return o && o.v === 2 && typeof o.stars === 'object' ? loadProfile(o) : null; } catch { return null; }
+}
 export const saveProfile = (p: Profile) => set(KEY, p);
 export const loadRun = () => { const r = get(RUN); return r && (r.v === 1 || r.v === 2) ? r : null; };
 export const saveRun = (r: unknown) => set(RUN, r);

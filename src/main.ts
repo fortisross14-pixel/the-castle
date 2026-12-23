@@ -13,10 +13,11 @@ import { Stage } from './render/stage.ts';
 import type { Quality } from './render/stage.ts';
 import { View } from './render/view.ts';
 import { foeName, UI } from './ui/ui.ts';
+import { goOffline, onInstallChange } from './install.ts';
 import { Screens } from './ui/screens.ts';
 import type { Tab } from './ui/screens.ts';
 import { Sound } from './audio.ts';
-import { clearRun, loadProfile, loadRun, saveProfile, saveRun } from './profile.ts';
+import { fromCode, toCode, clearRun, loadProfile, loadRun, saveProfile, saveRun } from './profile.ts';
 
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const P = loadProfile(), snd = new Sound(), stage = new Stage(canvas), view = new View(stage);
@@ -41,6 +42,9 @@ const ui = new UI({
   resume() { paused = false; ui.closeModal(); snd.play('tap'); saveProfile(P); },
   quit() { paused = false; saveProfile(P); ui.mode('none'); ui.coach(''); ui.hush(); deselect(); ui.closeModal(); ended = 0; draftIn = -1; joyEnd(); meta.aim(g?.lv.id); goto('map'); },
   begin() { if (!P.runs && !Object.keys(P.levels).length) startRun('1-1', 'cinder', 0); else { snd.start(); snd.play('tap'); meta.aim(loadRun()?.opts?.level); goto('map'); } }, cont,
+  tab(t) { snd.start(); snd.play('tap'); meta.aim(loadRun()?.opts?.level); goto(t as Tab); },
+  code: () => toCode(P), check(t) { const p = fromCode(t); return p ? { bad: false, line: `World ${frontier(p).id}, ${Object.values(p.stars).reduce((a, b) => a + b, 0)} stars, ${p.embers} embers.` } : { bad: true, line: '' }; },
+  use(t) { const p = fromCode(t); if (!p) return; saveProfile(p); clearRun(); location.reload(); },
   set() { applySettings(); saveProfile(P); }, tap() { snd.play('tap'); }, no,
   thumb(k, l = 1, s = '') { const id = k + l + s + (k in TERRAIN || k === 'mill' ? view.bio.id : ''); let t = thumbs.get(id); if (!t) { t = view.thumb(k, l, s); thumbs.set(id, t); } return t; },
 }, P);
@@ -268,6 +272,7 @@ let homeT = 0;
 
 stage.onQuality = q => { void q; };
 if (P.quality >= 0) { stage.auto = false; stage.setQuality(P.quality as Quality); } else if (Math.min(innerWidth, innerHeight) < 500 && (navigator.hardwareConcurrency || 8) <= 4) stage.setQuality(1);
+onInstallChange(() => { if (screen === 'title' && !ui.modal) ui.titleScreen(ui.held); }); goOffline();
 toTitle(); stage.look.set(0, 6, 0); stage.dist = 60; stage.pitch = 0.1;
 document.fonts?.load('700 40px Gotisch').catch(() => {});
 requestAnimationFrame(t => { last = t; frame(t); const b = document.getElementById('boot')!; b.style.opacity = '0'; setTimeout(() => b.remove(), 700);

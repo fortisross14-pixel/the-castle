@@ -2,6 +2,8 @@
 import { BOON, BUILD, FOE, KEEP, TERRAIN } from '../sim/defs.ts';
 import type { BKind, Boon, EKind, Terrain } from '../sim/defs.ts';
 import { WORLD } from '../sim/levels.ts';
+import { canBuyAny, canUpgrade, chestCount } from '../sim/meta.ts';
+import { canInstall, install, isIos } from '../install.ts';
 import { medalLine } from '../sim/game.ts';
 import type { Building, Game, Tile } from '../sim/game.ts';
 import type { Profile } from '../profile.ts';
@@ -9,7 +11,7 @@ import { icon } from './icons.ts';
 
 export interface Hooks {
   build(t: Tile, k: BKind): void; preview(t: Tile | null, k: BKind | null): void; raise(t: Tile): void; upgrade(b: Building, spec?: string): void; sell(b: Building): void; mend(): void; close(): void;
-  night(): void; assault(): void; dive(): void; ult(): void; pause(): void; resume(): void; quit(): void; begin(): void; cont(): void; set(): void; tap(): void; no(): void;
+  night(): void; assault(): void; dive(): void; ult(): void; pause(): void; resume(): void; quit(): void; begin(): void; tab(t: string): void; code(): string; check(t: string): { bad: boolean; line: string }; use(t: string): void; cont(): void; set(): void; tap(): void; no(): void;
   thumb(k: BKind | 'keep' | EKind | Terrain, l?: number, s?: string): string;
 }
 const $ = (h: string) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -166,11 +168,30 @@ export class UI {
   private settings() { const p = this.p; return `<div class="set"><label for="sM">Music<input id="sM" type="range" min="0" max="1" step=".05" value="${p.music}"></label><label for="sS">Sounds<input id="sS" type="range" min="0" max="1" step=".05" value="${p.sfx}"></label><label for="sK">Screen shake<input id="sK" type="checkbox" ${p.shake ? 'checked' : ''}></label><label for="sF">Bright flashes<input id="sF" type="checkbox" ${p.flash ? 'checked' : ''}></label></div>`; }
   private bindSettings(m: HTMLElement) { const v = (i: string) => m.querySelector('#' + i) as HTMLInputElement, f = () => { this.p.music = +v('sM').value; this.p.sfx = +v('sS').value; this.p.shake = v('sK').checked; this.p.flash = v('sF').checked; this.h.set(); }; ['sM', 'sS', 'sK', 'sF'].forEach(i => v(i).addEventListener('input', f)); }
 
-  settingsSheet() { const m = this.pop(`<h1>Settings</h1>${this.settings()}<button class="big">Done</button>`); this.bindSettings(m); m.querySelector('.big')!.addEventListener('click', () => { this.h.tap(); this.closeModal(); }); }
+  settingsSheet() { const m = this.pop(`<h1>Settings</h1>${this.settings()}<button class="big alt mv">Move my progress</button><button class="big ok2">Done</button>`); m.classList.add('solid'); this.bindSettings(m); m.querySelector('.ok2')!.addEventListener('click', () => { this.h.tap(); this.closeModal(); }); m.querySelector('.mv')!.addEventListener('click', () => { this.h.tap(); this.moveSheet(); }); }
+  /** Progress lives in one browser; this carries it to another. */
+  moveSheet() {
+    const m = this.pop(`<h1>Move my progress</h1><p>Copy it here, then paste it in the other place. A castle in progress stays behind.</p><button class="big cp">Copy my progress</button><label class="pst" for="code">Paste progress here<textarea id="code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label><p class="msg" role="status"></p><div class="tiny" style="width:min(400px,100%)"><button class="big alt bk2">Back</button><button class="big use" disabled>Use it</button></div>`); m.classList.add('solid');
+    const t = m.querySelector('textarea')!, u = m.querySelector('.use') as HTMLButtonElement, msg = m.querySelector('.msg')!; let sure = false;
+    t.addEventListener('input', () => { u.disabled = !t.value.trim(); sure = false; u.textContent = 'Use it'; msg.textContent = ''; }); m.querySelector('.bk2')!.addEventListener('click', () => { this.h.tap(); this.settingsSheet(); });
+    m.querySelector('.cp')!.addEventListener('click', async () => { this.h.tap(); const c = this.h.code(); try { await navigator.clipboard.writeText(c); msg.textContent = 'Copied. Paste it in the other place.'; } catch { t.value = c; t.focus(); t.select(); msg.textContent = 'Select all of this text and copy it.'; } });
+    u.addEventListener('click', () => { const e = this.h.check(t.value); if (e.bad) { msg.textContent = 'That is not Wyrmlight progress. Copy all of it and try again.'; this.h.no(); return; } if (!sure) { sure = true; msg.textContent = `${e.line} It replaces what is here.`; u.textContent = 'Replace'; return; } this.h.use(t.value); });
+  }
+  async installSheet() {
+    const steps = await install(); if (!steps) return; const p = this.p, some = p.runs > 0 || Object.keys(p.levels).length > 0;
+    const m = this.pop(`<h1>Install Wyrmlight</h1><ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}${isIos && some ? '<li>Bring your progress along: copy it now, then paste it in the installed game, under Settings.</li>' : ''}</ol>${isIos && some ? '<button class="big alt cp">Copy my progress</button>' : ''}<button class="big ok2">Done</button>`); m.classList.add('solid');
+    m.querySelector('.ok2')!.addEventListener('click', () => { this.h.tap(); this.closeModal(); }); m.querySelector('.cp')?.addEventListener('click', async e => { const b = e.target as HTMLElement; this.h.tap(); try { await navigator.clipboard.writeText(this.h.code()); b.textContent = 'Copied'; } catch { this.moveSheet(); } });
+  }
+  held: { level: string; day: number } | null = null;
   titleScreen(run: { level: string; day: number } | null) {
+    this.held = run;
     this.closeModal(); this.title?.remove(); const p = this.p, first = !p.runs && !Object.keys(p.levels).length;
-    this.title = $(`<div id="title"><div><h1>Wyrmlight</h1><p>One castle. One dragon. One last light.</p></div><div class="go">${run ? `<button class="big c">${icon('flame')}Continue ${run.level}, day ${run.day}</button>` : ''}<button class="big n ${run ? 'alt' : ''}">${run ? `${icon('globe')}World map` : `${icon('flame')}${first ? 'Take flight' : 'Play'}`}</button>${first ? '' : '<button class="big alt o">Settings</button>'}</div></div>`);
-    this.root.append(this.title); const q = (s: string, f: () => void) => this.title!.querySelector(s)?.addEventListener('click', f); q('.c', () => this.h.cont()); q('.n', () => this.h.begin()); q('.o', () => { this.h.tap(); this.settingsSheet(); });
+    const T = (t: string, ic: string, name: string, n: number) => `<button class="tile" data-t="${t}">${icon(ic)}<span>${name}</span>${n ? `<b class="num">${n > 9 ? '9+' : n}</b>` : ''}</button>`;
+    this.title = $(`<div id="title"><div><h1>Wyrmlight</h1><p>One castle. One dragon. One last light.</p></div><div class="go">${run ? `<button class="big c">${icon('flame')}Continue ${run.level}, day ${run.day}</button>` : `<button class="big n">${icon('flame')}${first ? 'Take flight' : 'Play'}</button>`}
+      <div class="tiles">${T('map', 'globe', 'World', 0)}${T('stars', 'star', 'Stars', canBuyAny(p))}${T('rider', 'helm', 'Rider', Object.keys(p.gear).filter(i => canUpgrade(p, i)).length)}${T('chests', 'chest', 'Chests', chestCount(p))}</div>
+      <div class="tiny low">${canInstall() ? `<button class="big alt in2">${icon('down')}Install</button>` : ''}<button class="big alt o">${icon('gear')}Settings</button></div></div></div>`);
+    this.root.append(this.title); const q = (s: string, f: () => void) => this.title!.querySelector(s)?.addEventListener('click', f); q('.c', () => this.h.cont()); q('.n', () => this.h.begin()); q('.o', () => { this.h.tap(); this.settingsSheet(); }); q('.in2', () => { this.h.tap(); void this.installSheet(); });
+    this.title.querySelectorAll('.tile').forEach(e => e.addEventListener('click', () => this.h.tab((e as HTMLElement).dataset.t!)));
   }
   leaveTitle() { this.title?.remove(); this.title = null; this.closeModal(); }
 }

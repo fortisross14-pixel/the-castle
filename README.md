@@ -14,7 +14,7 @@ A base builder, tower defence and roguelike in one, made for phones and tablets.
 - **A rider sits on your dragon** and fights beside you. Chests won in play hold gear for both: 31 items in six slots, in four rarities, each with levels.
 - **Dread** makes a level you have won harder, for more embers and better chests.
 
-The castle is saved every dawn.
+The castle is saved every dawn. The game can be installed from its first screen and then opens without a network. Progress lives in one browser; Settings can copy it to another.
 
 Keyboard: WASD or arrows to fly, Space to dive, E for Inferno, N for nightfall, Esc to pause.
 
@@ -31,6 +31,7 @@ npm run build     # one self-contained dist/index.html
 - `src/sim`: the rules, with no graphics, so bots and tests can play it. Foes, buildings and boons are in `defs.ts`, worlds in `levels.ts`, star trees in `stars.ts`, items and chests in `gear.ts`, and what lasts between runs in `meta.ts`.
 - `src/render`: three.js scene, procedural models, particles and post-processing.
 - `src/ui`, `src/audio.ts`: screens, and sound made in code.
+- `public`, `src/install.ts`: app icon, manifest and offline copy.
 - `src/main.ts`: ties them together: flow, input, camera, loop.
 
 Pushing to `main` builds the game and publishes it to GitHub Pages.

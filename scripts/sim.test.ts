@@ -7,7 +7,7 @@ import type { Chest } from '../src/sim/gear.ts';
 import { LEVELS, TWIST } from '../src/sim/levels.ts';
 import { buyStar, crack, freshMeta, frontier, isOpen, perksOf, settle, upgradeItem } from '../src/sim/meta.ts';
 import { STARS, starCost, totalCost } from '../src/sim/stars.ts';
-import { loadProfile } from '../src/profile.ts';
+import { fromCode, loadProfile, toCode } from '../src/profile.ts';
 import type { Breed } from '../src/sim/defs.ts';
 import { rng } from '../src/sim/rng.ts';
 import { allStars, day, fly, playRun } from './bot.ts';
@@ -85,4 +85,8 @@ test('a profile from the first version keeps its stars and wins', () => {
   const p = loadProfile({ stars: { heart: true, rime: true, frost: true }, embers: 90, runs: 7, wins: 2, dreadMax: 2, dread: 1, best: 9, breed: 'rime', seen: { done: true }, music: 0.3 });
   assert.equal(p.v, 2); assert.ok(p.embers >= 90); assert.ok(p.stars.rime && p.stars.frost); assert.equal(p.breed, 'rime'); assert.equal(p.music, 0.3); assert.ok(p.welcome); assert.equal(frontier(p).id, '2-1'); assert.equal(p.chests.gold, 1);
   const q = loadProfile({ v: 2, embers: 'x', stars: { nope: 3, frost: 99 }, gear: { bad: 1 }, equip: { helm: 'bad' }, rider: null, chests: null, levels: { '9-9': {} } }); assert.equal(q.embers, 0); assert.ok(q.equip.weapon); assert.equal(q.rider.lvl, 1);
+});
+test('progress survives a trip through the copy text', () => {
+  const p = loadProfile({ v: 2, embers: 77, runs: 4, stars: { f_heart: 2 }, gear: { ashbow: { lvl: 3, n: 1 } }, equip: { weapon: 'ashbow' }, levels: { '1-1': { medals: [true, true, false], dread: 1, best: 4 } } });
+  const c = toCode(p); assert.deepEqual(fromCode(`  ${c.slice(0, 40)}\n${c.slice(40)} `), p); for (const bad of ['', 'hello', 'WYRM1.', 'WYRM1.abcd', c.slice(0, 60)]) assert.equal(fromCode(bad), null);
 });
