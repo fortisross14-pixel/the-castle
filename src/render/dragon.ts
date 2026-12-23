@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Kit, col } from './geo.ts';
 import { litMat } from './mat.ts';
 import type { Breed } from '../sim/defs.ts';
+import type { Slot } from '../sim/gear.ts';
+import { itemModel, riderArm, riderBody, riderLegs } from './more.ts';
 
 export interface Skin { body: number; back: number; belly: number; wing: number; edge: number; horn: number; eye: number; fire: [number, number, number]; rim: number }
 export const SKINS: Record<Breed | 'night', Skin> = {
@@ -16,18 +18,20 @@ const N = 22, M = 7, SEG = 0.31;
 const RAD = [0.15, 0.16, 0.17, 0.2, 0.26, 0.36, 0.43, 0.44, 0.41, 0.36, 0.29, 0.24, 0.2, 0.175, 0.15, 0.13, 0.11, 0.09, 0.075, 0.06, 0.045, 0.02];
 const SH = 5, HIP = 9;
 const V = () => new THREE.Vector3();
-export interface Pose { x: number; y: number; z: number; heading: number; aim: number; speed: number; breathing: boolean; dive: number; hit: number; vy?: number }
+export interface Pose { x: number; y: number; z: number; heading: number; aim: number; speed: number; breathing: boolean; dive: number; hit: number; vy?: number; riderAim?: number; riderAtk?: number }
+export type Worn = Partial<Record<Slot, string>>;
 
 export class DragonMesh {
   group = new THREE.Group(); mouth = V(); node: THREE.Vector3[] = Array.from({ length: N }, V); tips = [V(), V()]; glowBoost = 0; scale: number;
   private geo = new THREE.BufferGeometry(); private wgeo = new THREE.BufferGeometry(); private pos: Float32Array; private wpos: Float32Array;
   private head: THREE.Mesh; private jaw: THREE.Mesh; private legs: THREE.Mesh[] = []; private mats: THREE.MeshLambertMaterial[] = []; skin: Skin;
   private roll = 0; private lastH = 0; private t = Math.random() * 9; private open = 0; private ready = false; private flap = 1;
+  private rig: THREE.Group | null = null; private torso = new THREE.Group(); private hand = new THREE.Group(); private cape: THREE.Mesh | null = null; private armor: THREE.Mesh | null = null; private crest: THREE.Mesh | null = null; private mat!: THREE.MeshLambertMaterial; private yaw = 0; private M4 = new THREE.Matrix4();
 
   constructor(scene: THREE.Object3D, skin: Skin, scale = 1) {
     this.skin = skin; this.scale = scale;
     const rim = new THREE.Color(skin.rim), mat = litMat({ instanced: false, flat: true, rim: 0.55, rimColor: rim, double: true }), wm = litMat({ instanced: false, flat: true, rim: 0.25, rimColor: rim, double: true });
-    this.mats.push(mat, wm);
+    this.mats.push(mat, wm); this.mat = mat;
     // body tube + dorsal spikes + tail fin
     const verts = N * M + (N - 3) * 3 + 6, c: number[] = [], g: number[] = [], idx: number[] = [];
     this.pos = new Float32Array(verts * 3);
@@ -69,6 +73,16 @@ export class DragonMesh {
     scene.add(this.group);
   }
 
+  /** Seats the rider and puts on whatever is equipped. */
+  wear(w: Worn) {
+    this.strip(); const mesh = (id: string) => { const m = new THREE.Mesh(itemModel(id).build(), this.mat); m.castShadow = true; return m; }, part = (k: Kit) => { const m = new THREE.Mesh(k.build(), this.mat); m.castShadow = true; return m; };
+    const rig = this.rig = new THREE.Group(), t = this.torso = new THREE.Group(), h = this.hand = new THREE.Group(); rig.add(part(riderLegs()), t); t.add(part(riderBody()), h); h.position.set(0, 0.4, 0);
+    for (const s of [-1, 1]) { const a = part(riderArm(s)); a.position.set(s * 0.2, 0, 0); h.add(a); } if (w.weapon) { const m = mesh(w.weapon); m.position.set(0, 0.04, 0.4); h.add(m); }
+    if (w.helm) { const m = mesh(w.helm); m.position.set(0, 0.64, 0); t.add(m); } if (w.mantle) { this.cape = mesh(w.mantle); this.cape.position.set(0, 0.46, -0.1); t.add(this.cape); }
+    if (w.saddle) { const m = mesh(w.saddle); m.position.y = -0.08; rig.add(m); } if (w.plate) { this.armor = mesh(w.plate); this.group.add(this.armor); } if (w.crest) { this.crest = mesh(w.crest); this.crest.position.set(0, 0.02, 0.05); this.head.add(this.crest); }
+    this.group.add(rig);
+  }
+  private strip() { for (const o of [this.rig, this.armor, this.crest]) if (o) { o.removeFromParent(); o.traverse(c => (c as THREE.Mesh).geometry?.dispose()); } this.rig = this.armor = this.crest = this.cape = null; }
   update(dt: number, p: Pose) {
     const S = this.scale, f = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)), side = new THREE.Vector3(Math.cos(p.heading), 0, -Math.sin(p.heading)), up = new THREE.Vector3(0, 1, 0);
     let dh = p.heading - this.lastH; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.lastH = p.heading;
@@ -120,6 +134,13 @@ export class DragonMesh {
     this.head.updateMatrixWorld(); this.mouth.set(0, -0.06, 0.62).applyMatrix4(this.head.matrixWorld);
     const tuck = p.dive > 0 ? 0.9 : 0.35 + beat * 0.1;
     this.legs.forEach((m, i) => { const at = n[i < 2 ? SH + 1 : HIP], s = i % 2 ? 1 : -1; m.position.copy(at).addScaledVector(rs, s * 0.3 * S).addScaledVector(up, -0.16 * S); m.scale.setScalar(S); m.rotation.set(tuck, p.heading, s * 0.25, 'YXZ'); });
+    if (this.rig) {
+      const q = SH + 2, seat = n[q], Z = V().copy(n[q - 1]).sub(n[q + 1]).normalize(), X = V().crossVectors(ringUp[q], Z).normalize(), Y = V().crossVectors(Z, X); this.M4.makeBasis(X, Y, Z);
+      this.rig.quaternion.setFromRotationMatrix(this.M4); this.rig.position.copy(seat).addScaledVector(Y, 0.5 * S); this.rig.scale.setScalar(S * 1.12);
+      if (this.armor) { this.armor.quaternion.copy(this.rig.quaternion); this.armor.position.copy(n[SH]).addScaledVector(Y, 0.36 * S); this.armor.scale.setScalar(S * 1.1); }
+      let to = (p.riderAim ?? p.heading) - p.heading; to = Math.atan2(Math.sin(to), Math.cos(to)); let dy = to - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy * Math.min(1, dt * 11); this.torso.rotation.y = this.yaw; const k = p.riderAtk ?? 0; this.hand.rotation.x = -0.12 - k * 0.5; this.hand.position.z = -k * 0.12; this.torso.rotation.x = 0.08 - k * 0.1;
+      if (this.cape) this.cape.rotation.x = Math.min(0.75, p.speed * 0.075) + Math.sin(this.t * 1.7) * 0.09;
+    }
     for (const m of this.mats) { m.emissive.setRGB(p.hit * 0.9 + this.glowBoost * 0.25, p.hit * 0.25 + this.glowBoost * 0.08, p.hit * 0.15); }
   }
 
@@ -141,5 +162,5 @@ export class DragonMesh {
     bone(sh, E, 0.12, 0.08); bone(E, Wr, 0.085, 0.06); for (let i = 0; i < 4; i++) bone(Wr, tips[i], 0.05, 0.012);
     this.tips[w].copy(tips[0]); void p;
   }
-  dispose() { this.group.removeFromParent(); this.geo.dispose(); this.wgeo.dispose(); }
+  dispose() { this.strip(); this.group.removeFromParent(); this.geo.dispose(); this.wgeo.dispose(); }
 }

@@ -38,7 +38,7 @@ export function litMat(o: { rim?: number; rimColor?: THREE.Color; instanced?: bo
       #ifdef FX
       if (vFx.y > 0.) totalEmissiveRadiance += vec3(1.5,.42,.06) * vFx.y * (.55+.45*sin(uT*17.+vFx.w*3.));
       if (vFx.z > 0.) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.9,1.), vFx.z*.75); totalEmissiveRadiance += vec3(.12,.42,.62)*vFx.z; }
-      if (vFx.x > 0.) totalEmissiveRadiance += vec3(1.3,1.05,.8) * vFx.x;
+      if (vFx.x > 0.) totalEmissiveRadiance += diffuseColor.rgb * vFx.x * 4. + vec3(2.,1.6,1.2) * vFx.x * vFx.x;
       #endif`);
   };
   m.customProgramCacheKey = () => 'lit' + (inst ? 1 : 0) + (o.rim ? 1 : 0);
@@ -55,6 +55,7 @@ export class Batch {
     this.mesh = new THREE.InstancedMesh(geo, mat, cap); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = true; this.mesh.count = 0; scene.add(this.mesh);
   }
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.dispose(); }
   begin() { this.n = 0; }
   put(x: number, y: number, z: number, ry: number, sx = 1, sy = sx, sz = sx, flash = 0, burn = 0, cold = 0, phase = 0, rx = 0, rz = 0) {
     if (this.n >= this.cap) return;

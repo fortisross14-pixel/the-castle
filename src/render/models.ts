@@ -2,6 +2,9 @@ import { Kit } from './geo.ts';
 import type { BufferGeometry } from 'three';
 import type { BKind, EKind, Terrain } from '../sim/defs.ts';
 import { HEX } from '../sim/hex.ts';
+import { BIOMES } from './biome.ts';
+import type { Biome } from './biome.ts';
+import { coral, machine, moreBuilding, moreFoe, ribs, stack, tree, wreck } from './more.ts';
 
 const P = {
   stone: 0xe0d2b8, stone2: 0xc4b393, stoneD: 0x978770, roof: 0xd9512c, roofD: 0xa93a22, teal: 0x2a8f96, tealD: 0x1d6672, wood: 0x9a6236, woodD: 0x6d4226,
@@ -11,39 +14,43 @@ const P = {
 };
 const T = Math.PI * 2;
 export const HILL = 0.62;
+/** The world whose ground is being modelled. */
+let B: Biome = BIOMES[1];
+export const useBiome = (b: Biome) => { B = b; };
 
 // ------------------------------------------------------------------ terrain
 
 export function tileBase(t: Terrain): BufferGeometry {
   const k = new Kit(), R = HEX * 0.985;
-  const top = t === 'mountain' ? 0xa09a7a : t === 'crystal' ? 0x8fb56a : t === 'dark' ? 0x3a2850 : t === 'forest' ? P.grassD : t === 'ruin' ? 0xb0b05c : t === 'hill' ? 0xa7bd66 : P.grass;
+  const top = t === 'mountain' ? B.rockTop : t === 'crystal' ? B.magic : t === 'dark' ? 0x3a2850 : t === 'forest' ? B.wood : t === 'ruin' ? B.ruin : t === 'hill' ? B.hill : B.grass;
   if (t === 'bridge') {
     k.cyl(R * 0.97, R * 0.9, 0.22, 6, 0xc9822f, { p: [0, -0.24, 0], glow: 0.18, jitter: 0.1 });
     k.cyl(R * 0.72, R * 0.72, 0.06, 6, 0xffd07a, { p: [0, -0.04, 0], glow: 0.3 });
     k.gem(0.9, 0xffb860, { p: [0, -1.1, 0], s: [1, 1.6, 1], glow: 0.7 });
     return k.build();
   }
-  const soil = t === 'dark' ? 0x2a1c3c : P.soil, soilD = t === 'dark' ? 0x170f24 : P.soilD, rk = t === 'dark' ? 0x201630 : P.rock;
+  const soil = t === 'dark' ? 0x2a1c3c : B.soil, soilD = t === 'dark' ? 0x170f24 : B.soilD, rk = t === 'dark' ? 0x201630 : B.rock;
   if (t === 'water') {
-    k.add(new (ringGeo())(R * 0.8, R, 6), P.grass, { r: [-Math.PI / 2, 0, Math.PI / 6] });
+    k.add(new (ringGeo())(R * 0.8, R, 6), B.grass, { r: [-Math.PI / 2, 0, Math.PI / 6] });
     k.cyl(R, R * 0.99, 0.32, 6, soil, { p: [0, -0.325, 0], jitter: 0.04 });
   } else k.cyl(R * 0.985, R, 0.3, 6, top, { p: [0, -0.3, 0], jitter: 0.035 });
   k.cyl(R * 0.99, R * 0.86, 0.8, 6, soil, { p: [0, -1.1, 0], top: soil, jitter: 0.1 });
   k.cyl(R * 0.86, R * 0.42, 1.5, 6, soilD, { p: [0, -2.6, 0], jitter: 0.12 });
   k.cone(R * 0.42, 1.5, 6, rk, { p: [0, -4.1, 0], r: [Math.PI, 0, 0] });
-  if (t === 'hill') { k.cyl(1.22, 1.86, HILL, 6, 0xa7bd66, { jitter: 0.05 }); }
+  if (t === 'hill') { k.cyl(1.22, 1.86, HILL, 6, B.hill, { jitter: 0.05 }); }
   return k.build();
 }
 import { RingGeometry } from 'three';
 const ringGeo = () => RingGeometry;
 
 const pine = (k: Kit, x: number, z: number, s: number, c: number) => {
+  if (B.tree !== 'pine') { const v = Math.sin(x * 12.9 + z * 78.2) * 43758.5; tree(k, B.tree, x, z, s, c === P.pineD, v - Math.floor(v)); return; }
   k.cyl(0.05 * s, 0.09 * s, 0.35 * s, 5, P.woodD, { p: [x, 0, z] });
   k.cone(0.46 * s, 0.75 * s, 6, c, { p: [x, 0.25 * s, z], jitter: 0.1 });
   k.cone(0.36 * s, 0.68 * s, 6, c, { p: [x, 0.62 * s, z], jitter: 0.12, r: [0, 0.5, 0] });
   k.cone(0.24 * s, 0.55 * s, 6, P.pineL, { p: [x, 1.02 * s, z], jitter: 0.12 });
 };
-const rock = (k: Kit, x: number, z: number, s: number, c = P.rock) => k.ball(0.3 * s, c, { p: [x, 0.1 * s, z], s: [1, 0.75, 0.9], r: [s * 3, x * 5, z * 4], jitter: 0.12 });
+const rock = (k: Kit, x: number, z: number, s: number, c = B.rock) => k.ball(0.3 * s, c, { p: [x, 0.1 * s, z], s: [1, 0.75, 0.9], r: [s * 3, x * 5, z * 4], jitter: 0.12 });
 
 /** Things standing on a tile. `built` keeps the middle clear for a building. */
 export function tileDecor(t: Terrain, v: number, built: boolean): BufferGeometry | null {
@@ -54,28 +61,31 @@ export function tileDecor(t: Terrain, v: number, built: boolean): BufferGeometry
     for (let i = 0; i < c; i++) { const a = i / c * T + rnd() * 0.5, d = built ? 1.55 : i < 3 ? 0.55 : 1.35; pine(k, Math.cos(a) * d, Math.sin(a) * d, (built ? 0.7 : 0.95) + rnd() * 0.5, rnd() > 0.5 ? P.pine : P.pineD); }
   } else if (t === 'mountain') {
     const s = built ? 0.72 : 1;
+    if (B.id === 2 || B.id === 5) { if (built) { stack(k, -0.75, -0.85, 0.7, 1.7, B, 1); stack(k, 0.75, -0.95, 0.62, 1.2, B, 2); stack(k, 0, -1.15, 0.6, 2.2, B, 3); } else { stack(k, -0.45, -0.35, 1, 2 + rnd() * 0.9, B, v); stack(k, 0.7, 0, 0.75, 1.2 + rnd() * 0.7, B, v + 2); stack(k, -0.05, 0.85, 0.6, 0.7 + rnd() * 0.5, B, v + 4); } rock(k, 1.2, 0.95, 1); return k.build(); }
+    if (B.id === 4 && !built && v % 3 !== 1) { ribs(k, B); return k.build(); }
     const peak = (x: number, z: number, r: number, h: number) => {
-      k.cone(r, h, 5, P.rock, { p: [x, -0.05, z], r: [0, rnd() * 3, 0], jitter: 0.13, top: P.rockL });
-      k.cone(r * 0.36, h * 0.36, 5, P.snow, { p: [x, h * 0.645, z], r: [0, rnd() * 3, 0], jitter: 0.03 });
+      k.cone(r, h, 5, B.rock, { p: [x, -0.05, z], r: [0, rnd() * 3, 0], jitter: 0.13, top: B.rockL });
+      const q = B.id === 3 ? 0.55 : 0.36; k.cone(r * q, h * q, 5, B.cap, { p: [x, h * (1.005 - q), z], r: [0, rnd() * 3, 0], jitter: 0.03 });
     };
     if (built) { peak(-0.75, -0.85, 0.95 * s, 2.1); peak(0.8, -0.95, 0.85 * s, 1.6); peak(0, -1.15, 0.9 * s, 2.6); }
     else { peak(-0.55, -0.35, 1.05, 2.5 + rnd()); peak(0.65, -0.1, 0.95, 1.9 + rnd() * 0.6); peak(-0.05, 0.75, 0.8, 1.3 + rnd() * 0.5); }
     rock(k, 1.2, 0.95, 1); rock(k, -1.25, 0.8, 0.8);
   } else if (t === 'crystal') {
-    const cs = [0x6ff2e0, 0x8fd6ff, 0xc9a2ff];
+    const cs = B.crystals; if (B.id === 2) { coral(k, cs, built, rnd); return k.build(); }
     for (let i = 0; i < 7; i++) { const a = i / 7 * T + rnd() * 0.6, d = built ? 1.5 : 0.25 + rnd() * 1.05, h = (built ? 0.45 : 0.7) + rnd() * 0.8; k.add(gem(h), cs[i % 3], { p: [Math.cos(a) * d, h * 0.45, Math.sin(a) * d], r: [rnd() * 0.5 - 0.25, rnd() * 3, rnd() * 0.5 - 0.25], glow: 0.85, jitter: 0.12 }); }
-    rock(k, 1.2, -0.6, 0.8, P.rockL); rock(k, -1.1, 0.9, 0.7, P.rockL);
+    rock(k, 1.2, -0.6, 0.8, B.rockL); rock(k, -1.1, 0.9, 0.7, B.rockL);
   } else if (t === 'ruin') {
+    if (B.id === 2) { wreck(k); return k.build(); } if (B.id === 5) { machine(k); return k.build(); }
     k.cyl(0.24, 0.28, 1.5, 7, P.stone2, { p: [-0.7, 0, -0.5] }).cyl(0.24, 0.28, 0.8, 7, P.stone2, { p: [0.7, 0, -0.6] }).cyl(0.24, 0.28, 1.15, 7, P.stone2, { p: [-0.75, 0, 0.7] });
     k.box(1.7, 0.22, 0.4, P.stone, { p: [-0.02, 1.48, -0.55], r: [0, 0, -0.42] }).cyl(0.22, 0.22, 1, 7, P.stone2, { p: [0.6, 0.15, 0.8], r: [Math.PI / 2, 0, 0.6] });
     k.box(0.5, 0.35, 0.35, P.gold, { p: [0.15, 0, 0.15], glow: 0.5, r: [0, 0.4, 0] });
   } else if (t === 'meadow' || t === 'hill') {
     if (t === 'hill' && built) return null;
     const y = t === 'hill' ? HILL : 0;
-    if (v % 3 === 0 && !built) { for (let i = 0; i < 6; i++) { const a = rnd() * T, d = (t === 'hill' ? 0.3 : 0.6) + rnd() * 0.8; k.ball(0.07, [0xfff0c0, 0xff9a6a, 0xffffff][i % 3], { p: [Math.cos(a) * d, y + 0.08, Math.sin(a) * d] }); } }
-    for (let i = 0; i < 5; i++) { const a = rnd() * T, d = built ? 1.5 : 0.9 + rnd() * 0.65; k.cone(0.07, 0.2 + rnd() * 0.12, 3, P.pineL, { p: [Math.cos(a) * d, t === 'hill' ? 0.1 : 0, Math.sin(a) * d] }); }
-    if (v % 3 === 1) rock(k, 1.25, 0.8, 0.55, P.rockL);
-    if (v % 5 === 2 && t === 'meadow') k.ball(0.26, P.pineL, { p: [-1.2, 0.14, -0.9], s: [1, 0.8, 1] }).ball(0.18, P.pine, { p: [-0.95, 0.1, -1.15] });
+    if (v % 3 === 0 && !built) { for (let i = 0; i < 6; i++) { const a = rnd() * T, d = (t === 'hill' ? 0.3 : 0.6) + rnd() * 0.8; k.ball(0.07, B.flowers[i % 3], { glow: B.id === 4 ? 0.7 : 0, p: [Math.cos(a) * d, y + 0.08, Math.sin(a) * d] }); } }
+    for (let i = 0; i < 5; i++) { const a = rnd() * T, d = built ? 1.5 : 0.9 + rnd() * 0.65; k.cone(0.07, 0.2 + rnd() * 0.12, 3, B.tuft, { glow: B.id === 4 ? 0.25 : 0, p: [Math.cos(a) * d, t === 'hill' ? 0.1 : 0, Math.sin(a) * d] }); }
+    if (v % 3 === 1) rock(k, 1.25, 0.8, 0.55, B.rockL);
+    if (v % 5 === 2 && t === 'meadow') k.ball(0.26, B.tuft, { p: [-1.2, 0.14, -0.9], s: [1, 0.8, 1] }).ball(0.18, B.id === 1 ? P.pine : B.wood, { p: [-0.95, 0.1, -1.15] });
   } else if (t === 'dark') {
     for (let i = 0; i < 4; i++) { const a = i / 4 * T + rnd() * 1.2, d = 0.9 + rnd() * 0.6; k.cone(0.13, 0.7 + rnd() * 0.9, 4, P.void, { p: [Math.cos(a) * d, 0, Math.sin(a) * d], r: [rnd() * 0.6 - 0.3, 0, rnd() * 0.6 - 0.3] }); }
     if (v % 2) k.gem(0.16, P.hot, { p: [0.7, 0.16, 0.9], glow: 1 });
@@ -209,6 +219,7 @@ export function buildingModel(kind: BKind | 'keep', l: number, spec: string): { 
     for (let i = 0; i < l; i++) k.ball(0.24, [P.ember, P.teal, P.gold][i], { p: [Math.sin(i * 2.1) * 0.3, H + 0.45, Math.cos(i * 2.1) * 0.3], s: [1, 1.35, 1], glow: 0.7 });
     for (let i = 0; i < 6; i++) { const a = i / 6 * T; k.cone(0.09, 0.7, 4, P.bone, { p: [Math.sin(a) * 0.95, H + 0.1, Math.cos(a) * 0.95], r: [-Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35] }); }
     top = H + 0.8;
+  } else if (kind === 'mill' || kind === 'lance' || kind === 'shrine') { const m = moreBuilding(kind, l, spec, k); h = m.head; top = m.top;
   } else if (kind === 'wall') {
     const H = 0.75 + l * 0.25, c = l === 1 ? P.wood : l === 2 ? P.stone2 : P.stone;
     k.cyl(0.56, 0.66, H + 0.25, 6, c, { jitter: 0.08 }); k.cyl(0.68, 0.58, 0.16, 6, l === 1 ? P.woodD : P.stone2, { p: [0, H + 0.2, 0] }); k.merlons(0.54, H + 0.36, 6, 0.26, 0.2, c);
@@ -273,7 +284,7 @@ export function foeModel(kind: EKind): BufferGeometry {
   } else if (kind === 'heart') {
     k.cyl(1.35, 1.9, 0.7, 7, P.dark, { jitter: 0.14 }); for (let i = 0; i < 7; i++) { const a = i / 7 * T, h = i % 2 ? 6.4 : 4.6; k.cone(0.55, h, 4, i % 2 ? P.void : P.voidL, { p: [Math.sin(a) * 1.75, 0, Math.cos(a) * 1.75], r: [-Math.cos(a) * 0.16, i, Math.sin(a) * 0.16], jitter: 0.14 }); k.gem(0.14, P.hot, { p: [Math.sin(a) * 1.5, h * 0.45, Math.cos(a) * 1.5], glow: 1.5 }); }
     k.ball(1.05, P.hot, { p: [0, 3, 0], s: [1, 1.2, 1], glow: 1.7, jitter: 0.3 }, 1); k.ring(1.6, 0.09, 18, P.hot2, { p: [0, 3, 0], glow: 1.4, r: [1.2, 0.3, 0] }).ring(1.9, 0.06, 18, P.hot2, { p: [0, 3, 0], glow: 1.4, r: [1.9, -0.4, 0] });
-  }
+  } else moreFoe(kind, k);
   return k.build();
 }
 import { BufferGeometry as BG, Float32BufferAttribute } from 'three';
@@ -291,5 +302,6 @@ export const bombModel = () => new Kit().ball(0.24, 0x3a2d3c).ball(0.1, P.ember,
 export const orbModel = () => new Kit().ball(0.34, P.hot, { glow: 2.4, jitter: 0.25 }).build();
 export const soulModel = () => new Kit().gem(0.17, 0x6ff2ff, { s: [1, 1.5, 1], glow: 2 }).build();
 export const coinModel = () => new Kit().cyl(0.19, 0.19, 0.06, 8, P.gold, { r: [Math.PI / 2, 0, 0], glow: 0.7 }).build();
-export const isle = () => { const k = new Kit(); k.cyl(2.2, 2.4, 0.5, 7, P.grassD, { jitter: 0.08 }).cyl(2.4, 1.2, 1.6, 7, P.soil, { p: [0, -1.6, 0], jitter: 0.12 }).cone(1.2, 2.4, 6, P.soilD, { p: [0, -4, 0], r: [Math.PI, 0, 0] }); for (let i = 0; i < 6; i++) pine(k, Math.cos(i * 1.1) * 1.3, Math.sin(i * 1.7) * 1.3, 1 + (i % 3) * 0.3, i % 2 ? P.pine : P.pineD); return k.build(); };
+export const isle = () => { const k = new Kit(); k.cyl(2.2, 2.4, 0.5, 7, B.wood, { jitter: 0.08 }).cyl(2.4, 1.2, 1.6, 7, B.soil, { p: [0, -1.6, 0], jitter: 0.12 }).cone(1.2, 2.4, 6, B.soilD, { p: [0, -4, 0], r: [Math.PI, 0, 0] }); for (let i = 0; i < 6; i++) pine(k, Math.cos(i * 1.1) * 1.3, Math.sin(i * 1.7) * 1.3, 1 + (i % 3) * 0.3, i % 2 ? P.pine : P.pineD); return k.build(); };
+export const waterGeo = () => { const L = B.waterL, g = Math.max(0.3, B.waterGlow), k = new Kit().cyl(HEX * 0.83, HEX * 0.83, 0.04, 6, B.water, { glow: B.waterGlow }).box(0.5, 0.045, 0.06, L, { p: [0.3, 0.005, 0.4], glow: g }).box(0.7, 0.045, 0.06, L, { p: [-0.4, 0.005, -0.3], glow: g }).box(0.35, 0.045, 0.05, L, { p: [0.5, 0.005, -0.7], glow: g }); if (B.id < 5) k.cyl(0.22, 0.22, 0.05, 6, B.id === 3 ? 0xf4fdff : B.id === 4 ? 0xff8ce0 : 0x6cc26a, { p: [-0.7, 0, 0.7] }); else k.ball(0.2, 0x3a1c18, { p: [-0.7, 0.03, 0.7], s: [1, 0.3, 1] }).ball(0.26, 0x3a1c18, { p: [0.75, 0.03, 0.1], s: [1, 0.25, 1] }); return k.build(); };
 export { P as PAL };

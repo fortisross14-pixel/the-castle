@@ -74,6 +74,13 @@ export class Sound {
       case 'win': [0, 4, 7, 12, 7, 12, 16, 19, 24].forEach((s, i) => [1, 0.5].forEach(m => this.tone('sawtooth', 261 * 2 ** (s / 12) * m, 261 * 2 ** (s / 12) * m, i > 7 ? 2.6 : 0.4, 0.1, { t: T + i * 0.17, lp: 2300, wet: 0.8 }))); break;
       case 'lose': [0, -2, -5, -12].forEach((s, i) => this.tone('sawtooth', 196 * 2 ** (s / 12), 194 * 2 ** (s / 12), 1.3, 0.15, { t: T + i * 0.42, a: 0.08, lp: 700, wet: 0.9 })); break;
       case 'star': [0, 7, 12, 19, 24].forEach((s, i) => this.tone('sine', 587 * 2 ** (s / 12), 587 * 2 ** (s / 12), 0.9, 0.11, { t: T + i * 0.07, wet: 1 })); break;
+      case 'chest': for (let i = 0; i < 4; i++) { this.hiss(700 * r, 240, 1.4, 0.07, 0.3 * v, { t: T + i * 0.13 }); this.tone('triangle', 190 + i * 24, 120, 0.08, 0.2 * v, { t: T + i * 0.13 }); } break;
+      case 'unlock': this.hiss(300, 7000, 0.6, 0.5, 0.4, { a: 0.02, wet: 0.6 }); this.tone('sine', 120, 45, 0.3, 0.6); [0, 4, 7, 11, 14, 19].forEach((s, i) => this.tone('triangle', 440 * 2 ** (s / 12), 440 * 2 ** (s / 12), 0.7, 0.13, { t: T + 0.05 + i * 0.045, wet: 0.9 })); break;
+      case 'bow': if (this.gate(id, 70)) { this.tone('triangle', 520 * r, 210, 0.07, 0.06); this.hiss(3000 * r, 1200, 2, 0.06, 0.07); } break;
+      case 'nova': if (this.gate(id, 90)) { this.tone('sine', 210 * r, 60, 0.3, 0.34, { wet: 0.2 }); this.hiss(900, 200, 0.7, 0.2, 0.18); } break;
+      case 'lance': if (this.gate(id, 190)) this.tone('sawtooth', 640 * r, 700 * r, 0.2, 0.022, { a: 0.04, lp: 2200, wet: 0.3 }); break;
+      case 'blink': if (this.gate(id, 110)) this.tone('sine', 480 * r, 1500, 0.1, 0.07, { wet: 0.4 }); break;
+      case 'splash': this.hiss(1300, 260, 0.5, 0.8, 0.6, { wet: 0.4 }); this.tone('sine', 110, 40, 0.5, 0.5); break;
       case 'warn': this.tone('square', 330, 330, 0.12, 0.07, { lp: 1500 }); this.tone('square', 330, 330, 0.16, 0.07, { t: T + 0.2, lp: 1500 }); break;
     }
   }

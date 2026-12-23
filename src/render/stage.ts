@@ -1,5 +1,8 @@
 /** Renderer, camera, time of day, the gloom sea, sky and post-processing. */
 import * as THREE from 'three';
+import { BIOMES, mood } from './biome.ts';
+import type { Biome, Mood } from './biome.ts';
+export type { Mood } from './biome.ts';
 
 /** Uniforms every material shares. */
 export const U = {
@@ -7,15 +10,6 @@ export const U = {
 };
 const C = (h: number) => new THREE.Color(h);
 
-export interface Mood { top: THREE.Color; mid: THREE.Color; hor: THREE.Color; sun: THREE.Color; sunI: number; dir: THREE.Vector3; hs: THREE.Color; hg: THREE.Color; hI: number; ga: THREE.Color; gb: THREE.Color; gg: THREE.Color; night: number; exp: number }
-const mood = (top: number, mid: number, hor: number, sun: number, sunI: number, dir: [number, number, number], hs: number, hg: number, hI: number, ga: number, gb: number, gg: number, night: number, exp: number): Mood =>
-  ({ top: C(top), mid: C(mid), hor: C(hor), sun: C(sun), sunI, dir: new THREE.Vector3(...dir).normalize(), hs: C(hs), hg: C(hg), hI, ga: C(ga), gb: C(gb), gg: C(gg), night, exp });
-const DAY = mood(0x4f8fd0, 0xa9cfe6, 0xffe3bd, 0xfff0cf, 2.9, [-0.55, 1, 0.5], 0xcfe6ff, 0xc9a27a, 1.35, 0x5a52a0, 0xc2a2cc, 0xffffff, 0, 1.0);
-const DUSK = mood(0x2c2560, 0xb0467a, 0xff9a4d, 0xff8a45, 3.0, [-0.95, 0.42, 0.2], 0xc98ad0, 0x7a3f58, 0.95, 0x4a2a78, 0xff8f6a, 0xffc08a, 0.55, 1.05);
-const NIGHT = mood(0x070b22, 0x16234e, 0x35366e, 0xa9c4ff, 1.9, [0.5, 1, -0.25], 0x6d8fd8, 0x2f2a58, 1.15, 0x0a0c24, 0x232c60, 0x4a5cc8, 1, 1.12);
-const DAWN = mood(0x5a6fc0, 0xffa98a, 0xffe08a, 0xffc37a, 3.2, [0.9, 0.5, 0.35], 0xffd0c0, 0xa8707a, 1.05, 0x7a5ab0, 0xffc0a0, 0xffe9b0, 0.2, 1.08);
-const SIEGE = mood(0x12061e, 0x4a1040, 0xc22a5a, 0xffa9c4, 1.8, [0.35, 1, 0.4], 0xb06ac0, 0x4a1c44, 1.12, 0x14051e, 0x521645, 0xd83a86, 1, 1.1);
-const KEYS = [DAY, DUSK, NIGHT, DAWN, DAY];
 const now: Mood = mood(0, 0, 0, 0, 1, [0, 1, 0], 0, 0, 1, 0, 0, 0, 0, 1);
 const mixMood = (o: Mood, a: Mood, b: Mood, t: number) => {
   for (const k of ['top', 'mid', 'hor', 'sun', 'hs', 'hg', 'ga', 'gb', 'gg'] as const) o[k].copy(a[k]).lerp(b[k], t);
@@ -54,6 +48,7 @@ export class Stage {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 1, 400);
   sun = new THREE.DirectionalLight(0xffffff, 1); hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   fireLight = new THREE.PointLight(0xff8a3a, 0, 16, 1.6); keepLight = new THREE.PointLight(0xffb060, 0, 13, 1.7);
+  bio: Biome = BIOMES[1]; private keys: Mood[] = [];
   tod = 0; todTarget = 0; siege = 0; siegeTarget = 0;
   quality: Quality = 2; auto = true; w = 1; h = 1;
   shake = 0; shakeScale = 1; flashScale = 1; flash = new THREE.Vector4(1, 1, 1, 0); shock = new THREE.Vector4(0.5, 0.5, 0, 0);
@@ -79,9 +74,9 @@ export class Stage {
     this.mask = document.createElement('canvas'); this.mask.width = this.mask.height = 256;
     this.maskTex = new THREE.CanvasTexture(this.mask);
     this.gloom = new THREE.ShaderMaterial({
-      uniforms: { uT: U.time, uN: { value: NOISE }, uM: { value: this.maskTex }, uA: { value: now.ga }, uB: { value: now.gb }, uG: { value: now.gg }, uH: { value: now.hor }, uNight: U.night, uD: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      uniforms: { uT: U.time, uN: { value: NOISE }, uM: { value: this.maskTex }, uA: { value: now.ga }, uB: { value: now.gb }, uG: { value: now.gg }, uH: { value: now.hor }, uNight: U.night, uD: { value: new THREE.Vector4(0, 0, 0, 0) }, uK: { value: 0 } },
       vertexShader: 'varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `uniform float uT,uNight; uniform sampler2D uN,uM; uniform vec3 uA,uB,uG,uH; uniform vec4 uD; varying vec3 vP;
+      fragmentShader: `uniform float uT,uNight,uK; uniform sampler2D uN,uM; uniform vec3 uA,uB,uG,uH; uniform vec4 uD; varying vec3 vP;
       void main(){
         vec2 p = vP.xz; float d = length(p - vec2(0.,-8.));
         vec2 w = texture2D(uN, p*.011 + uT*.004).rg - .5;
@@ -96,6 +91,18 @@ export class Stage {
         c += uG * rim * mix(.10,.3,uNight);
         c += uG * shore * (.10 + .55*smoothstep(.45,.75,n + shore*.12)) * mix(.55,.8,uNight);
         c = mix(c, c*vec3(.72,.7,.86), (1.-uNight)*smoothstep(.2,.9,land)*.5);
+        if(uK>.5 && uK<1.5){ // open water: shallows, rolling foam, glitter
+          float sh = smoothstep(.0,.62,land); c = mix(uA, uB, clamp(sh*.95 + (n-.5)*.34 + .08, 0., 1.));
+          float wv = texture2D(uN, p*.09 + vec2(uT*.018,-uT*.011) + w*.4).g; float wl = smoothstep(.60,.66,wv)*(1.-smoothstep(.66,.76,wv)); c += uG*wl*mix(.16,.12,uNight);
+          float fo = sin(land*17. - uT*1.1 + n*9.); c = mix(c, uG*mix(1.,.55,uNight), smoothstep(.72,1.,fo)*smoothstep(.10,.2,land)*smoothstep(.72,.4,land)*.75);
+          float gl = texture2D(uN, p*.21 + vec2(uT*.03,uT*.02)).b * texture2D(uN, p*.17 - vec2(uT*.025,0.)).b; c += uG*smoothstep(.47,.62,gl)*mix(.6,.35,uNight);
+        } else if(uK>1.5 && uK<2.5){ // mist full of drifting lights
+          float sp = texture2D(uN, p*.31 + vec2(uT*.006,uT*.01)).b * texture2D(uN, p*.23 - vec2(uT*.008,0.)).b; c += uG*smoothstep(.52,.66,sp)*mix(.5,1.5,uNight);
+        } else if(uK>2.5){ // dunes, and fire in the cracks
+          float du = sin(p.y*1.15 + p.x*.22 + a*13.)*.5+.5; c = mix(uA, uB, du*.55 + hi*.35); c *= 1. - .45*smoothstep(.15,.8,land);
+          float q = texture2D(uN, p*.02 + 3.7).r + (texture2D(uN,p*.07).g-.5)*.22; float cr = 1.-smoothstep(.0,.022,abs(q-.52)); c = mix(c, uG*mix(1.1,2.4,uNight)*(.75+.25*sin(uT*.9+p.x*.4)), cr*(1.-smoothstep(.2,.6,land)));
+          c += uG*exp(-abs(q-.52)*32.)*.22*mix(.5,1.6,uNight);
+        }
         float dl = exp(-dot(p-uD.xy,p-uD.xy)*.05)*uD.z; c += vec3(1.,.4,.12)*dl*(.08+hi*.5);
         c = mix(c, uH, smoothstep(55.,150.,d));
         gl_FragColor = vec4(c,1.);
@@ -106,9 +113,9 @@ export class Stage {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), this.gloom); sea.rotation.x = -Math.PI / 2; sea.position.y = -1.35; s.add(sea);
 
     this.sky = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, uniforms: { uT: U.time, uN: { value: NOISE }, uTop: { value: now.top }, uMid: { value: now.mid }, uHor: { value: now.hor }, uSun: { value: now.sun }, uDir: { value: now.dir }, uNight: U.night, uG: { value: now.gg } },
+      side: THREE.BackSide, depthWrite: false, uniforms: { uT: U.time, uN: { value: NOISE }, uTop: { value: now.top }, uMid: { value: now.mid }, uHor: { value: now.hor }, uSun: { value: now.sun }, uDir: { value: now.dir }, uNight: U.night, uG: { value: now.gg }, uP: { value: new THREE.Vector4() }, uPc: { value: new THREE.Color() }, uRg: { value: 0 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform vec3 uTop,uMid,uHor,uSun,uDir,uG; uniform float uNight,uT; uniform sampler2D uN; varying vec3 vD;
+      fragmentShader: `uniform vec3 uTop,uMid,uHor,uSun,uDir,uG,uPc; uniform vec4 uP; uniform float uNight,uT,uRg; uniform sampler2D uN; varying vec3 vD;
       void main(){ vec3 d = normalize(vD); float h = max(d.y,0.);
         vec3 c = mix(uHor,uMid,smoothstep(0.,.22,h)); c = mix(c,uTop,smoothstep(.16,.75,h));
         vec3 sd = normalize(vec3(uDir.x, uDir.y*.32, -abs(uDir.z)-.5)); float s = max(dot(d,sd),0.);
@@ -117,6 +124,10 @@ export class Stage {
         float au = smoothstep(.45,.8, texture2D(uN, vec2(atan(d.x,-d.z)*.9 + sin(h*9.+uT*.12)*.03 + uT*.008, .3)).g) * smoothstep(.08,.24,h)*smoothstep(.7,.25,h);
         c += (vec3(.10,.75,.62)*.55 + uG*.35) * au * uNight * .7;
         c = mix(c, uHor*1.05, smoothstep(.52,.78,band)*cu*(1.-uNight)*.75);
+        if(uP.w>0.){ vec3 pd = normalize(uP.xyz); vec3 rx = normalize(cross(pd,vec3(0.,1.,0.))); vec3 uy = cross(rx,pd); vec2 q = vec2(dot(d,rx),dot(d,uy))/uP.w; float L = length(q); float f = step(0.,dot(d,pd));
+          float disc = smoothstep(1.,.97,L)*f; float lit = smoothstep(-.7,.9,dot(normalize(vec3(q,sqrt(max(0.,1.-L*L)))),normalize(vec3(-.7,.5,.5)))); float bd = .8+.35*texture2D(uN, vec2(q.x*.08+.2, q.y*.55 + q.x*.06)).r;
+          c = mix(c, mix(uMid*.75,uPc*bd,lit*.9+.05), disc*.92); c += uPc*exp(-max(L-1.,0.)*5.)*.10*f*step(1.,L);
+          vec2 r = mat2(.94,.34,-.34,.94)*q; r.y *= 3.6; float R = length(r); float rg = smoothstep(1.38,1.44,R)*smoothstep(2.15,2.08,R)*(.45+.55*texture2D(uN,vec2(R*1.7,.3)).r); float hide = disc*step(0.,r.y); c = mix(c, uPc*1.1, rg*f*uRg*(1.-hide)*.8); }
         gl_FragColor = vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -142,9 +153,14 @@ export class Stage {
         c = mix(c, fl.rgb, fl.a);
         c = mix(c*12.92, 1.055*pow(max(c,0.),vec3(1./2.4))-.055, step(.0031308,c)); gl_FragColor = vec4(c,1.); }`,
       { t: { value: null }, b1: { value: null }, b2: { value: null }, fl: { value: this.flash }, sh: { value: this.shock }, ex: { value: 1 }, as: { value: 1 }, ni: U.night });
-    this.setQuality(2); this.applyMood(0);
+    this.setBiome(BIOMES[1]); this.setQuality(2); this.applyMood(0);
   }
 
+  /** Light, sky and sea of a world. */
+  setBiome(b: Biome) {
+    this.bio = b; this.keys = [b.day, b.dusk, b.night, b.dawn, b.day]; this.gloom.uniforms.uK.value = b.sea;
+    const u = this.sky.uniforms; u.uP.value.set(...b.planet); (u.uPc.value as THREE.Color).set(b.planetC); u.uRg.value = b.ring;
+  }
   setQuality(q: Quality) {
     this.quality = q;
     const px = [1, 1.5, 2][q], sz = [1024, 1024, 2048][q];
@@ -182,8 +198,8 @@ export class Stage {
     if (this.tod >= 4 && this.todTarget >= 4) { this.tod -= 4; this.todTarget -= 4; }
     this.siege += (this.siegeTarget - this.siege) * Math.min(1, dt * 0.9);
     const i = Math.min(3, Math.floor(this.tod)), f = this.tod - i;
-    mixMood(now, KEYS[i], KEYS[i + 1], f * f * (3 - 2 * f));
-    if (this.siege > 0.01) mixMood(now, { ...now, dir: now.dir.clone() }, SIEGE, this.siege);
+    mixMood(now, this.keys[i], this.keys[i + 1], f * f * (3 - 2 * f));
+    if (this.siege > 0.01) mixMood(now, { ...now, dir: now.dir.clone() }, this.bio.siege, this.siege);
     U.night.value = now.night;
     this.sun.color.copy(now.sun); this.sun.intensity = now.sunI; this.hemi.color.copy(now.hs); this.hemi.groundColor.copy(now.hg); this.hemi.intensity = now.hI;
     this.keepLight.intensity = now.night * 13;
@@ -193,6 +209,8 @@ export class Stage {
   /** Dusk back to noon, when a run starts from the title: the sun simply climbs again. */
   rewind() { this.tod %= 4; if (this.tod > 1.6) this.goto(4); else this.todTarget = 0; }
   /** 0 day, 1 dusk, 2 night, 3 dawn. Time runs forward. */
+  /** Cuts straight to where the camera is heading. */
+  cut() { const g = this.goal; this.look.set(g.x, g.y, g.z); this.yaw = g.yaw; this.pitch = g.pitch; this.dist = g.dist; }
   goto(t: number, snap = false) { let g = Math.floor(this.tod / 4) * 4 + t; while (g < this.tod - 0.01) g += 4; this.todTarget = g; if (snap) this.tod = g; }
   get mood() { return now; }
 
@@ -211,7 +229,7 @@ export class Stage {
     this.yaw += (g.yaw - this.yaw) * k; this.pitch += (g.pitch - this.pitch) * k; this.dist += (g.dist - this.dist) * k;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), c = this.cam;
     c.position.set(this.look.x + Math.sin(this.yaw) * cp * this.dist, this.look.y + sp * this.dist, this.look.z + Math.cos(this.yaw) * cp * this.dist);
-    c.lookAt(this.look);
+    c.lookAt(this.look); const F = this.scene.fog as THREE.Fog; F.near = Math.max(70, this.dist * 1.35); F.far = F.near + 120; // seen from far off, the castle itself stays clear
     this.shake = Math.max(0, this.shake - real * 1.5);
     const s = this.shake * this.shake * this.shakeScale; if (s > 0.0005) { const t = performance.now() / 1000 * 31; c.translateX(Math.sin(t * 1.7) * s * 0.9); c.translateY(Math.sin(t * 2.3) * s * 0.7); c.rotateZ(Math.sin(t * 1.1) * s * 0.03); }
     c.updateMatrixWorld();
