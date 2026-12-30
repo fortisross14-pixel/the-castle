@@ -6,12 +6,10 @@ import { LEVEL } from './sim/levels.ts';
 import { freshMeta } from './sim/meta.ts';
 import type { Meta } from './sim/meta.ts';
 import { migrateStars, STAR } from './sim/stars.ts';
+import { getItem, setItem } from './store.ts';
 
 export interface Profile extends Meta { v: 2; runs: number; wins: number; breed: Breed; level: string; welcome: boolean; seen: Record<string, boolean>; music: number; sfx: number; shake: boolean; flash: boolean; quality: number }
-const KEY = 'wyrmlight.profile', RUN = 'wyrmlight.run';
 export const fresh = (): Profile => ({ ...freshMeta(), v: 2, runs: 0, wins: 0, breed: 'cinder', level: '1-1', welcome: false, seen: {}, music: 0.7, sfx: 0.9, shake: true, flash: true, quality: -1 });
-const get = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
-const set = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const int = (v: unknown, lo = 0, hi = 1e9) => Math.min(hi, Math.max(lo, Math.floor(Number(v) || 0)));
 
 /** Version 1 had one star map, one endless level and no gear. Stars carry over as ranks; a win there counts as clearing world one. */
@@ -24,7 +22,7 @@ export function upgradeProfile(o: any): Profile {
   } else if (o.runs > 0) p.chests.wood = 2;
   return p;
 }
-export function loadProfile(raw: any = get(KEY)): Profile {
+export function loadProfile(raw: any = getItem('p')): Profile {
   const p = !raw ? fresh() : raw.v === 2 ? ({ ...fresh(), ...raw } as Profile) : upgradeProfile(raw), f = freshMeta();
   // never trust a save blindly: a damaged file should cost a setting, not the game
   p.stars = Object.fromEntries(Object.entries(p.stars || {}).filter(([k, v]) => v && STAR[k]).map(([k, v]) => [k, int(v, 1, STAR[k].max)]));
@@ -38,13 +36,14 @@ export function loadProfile(raw: any = get(KEY)): Profile {
   if ((p.breed === 'rime' && !p.stars.rime) || (p.breed === 'volt' && !p.stars.volt)) p.breed = 'cinder';
   return p;
 }
-/** Progress as text, to carry to another device or to the installed game. */
-export const toCode = (p: Profile) => 'WYRM1.' + btoa(unescape(encodeURIComponent(JSON.stringify(p))));
-export function fromCode(t: string): Profile | null {
-  const m = t.replace(/\s+/g, '').match(/WYRM1\.([A-Za-z0-9+/=]+)/); if (!m) return null;
-  try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1])))); return o && o.v === 2 && typeof o.stars === 'object' ? loadProfile(o) : null; } catch { return null; }
+/** Progress as text, to carry to another device or to the installed game. The first kind had no castle in it. */
+export const toCode = (p: Profile) => 'WYRM2.' + btoa(unescape(encodeURIComponent(JSON.stringify({ p, r: loadRun() }))));
+export function fromCode(t: string): { p: Profile; r: any } | null {
+  const m = t.replace(/\s+/g, '').match(/WYRM([12])\.([A-Za-z0-9+/=]+)/); if (!m) return null;
+  try { const o = JSON.parse(decodeURIComponent(escape(atob(m[2])))), p = m[1] === '1' ? o : o?.p; return p && p.v === 2 && p.stars && typeof p.stars === 'object' ? { p: loadProfile(p), r: m[1] === '2' && okRun(o.r) ? o.r : null } : null; } catch { return null; }
 }
-export const saveProfile = (p: Profile) => set(KEY, p);
-export const loadRun = () => { const r = get(RUN); return r && (r.v === 1 || r.v === 2) ? r : null; };
-export const saveRun = (r: unknown) => set(RUN, r);
-export const clearRun = () => { try { localStorage.removeItem(RUN); } catch { /* private mode */ } };
+const okRun = (r: any) => !!r && (r.v === 1 || r.v === 2);
+export const saveProfile = (p: Profile) => setItem('p', p);
+export const loadRun = () => { const r = getItem('r'); return okRun(r) ? r : null; };
+export const saveRun = (r: unknown) => setItem('r', r);
+export const clearRun = () => setItem('r', null);

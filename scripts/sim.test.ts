@@ -88,5 +88,5 @@ test('a profile from the first version keeps its stars and wins', () => {
 });
 test('progress survives a trip through the copy text', () => {
   const p = loadProfile({ v: 2, embers: 77, runs: 4, stars: { f_heart: 2 }, gear: { ashbow: { lvl: 3, n: 1 } }, equip: { weapon: 'ashbow' }, levels: { '1-1': { medals: [true, true, false], dread: 1, best: 4 } } });
-  const c = toCode(p); assert.deepEqual(fromCode(`  ${c.slice(0, 40)}\n${c.slice(40)} `), p); for (const bad of ['', 'hello', 'WYRM1.', 'WYRM1.abcd', c.slice(0, 60)]) assert.equal(fromCode(bad), null);
+  const c = toCode(p); assert.deepEqual(fromCode(`  ${c.slice(0, 40)}\n${c.slice(40)} `), { p, r: null }); assert.deepEqual(fromCode('WYRM1.' + btoa(JSON.stringify(p))), { p, r: null }); for (const bad of ['', 'hello', 'WYRM1.', 'WYRM1.abcd', c.slice(0, 60)]) assert.equal(fromCode(bad), null);
 });

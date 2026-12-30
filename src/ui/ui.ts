@@ -3,6 +3,8 @@ import { BOON, BUILD, FOE, KEEP, TERRAIN } from '../sim/defs.ts';
 import type { BKind, Boon, EKind, Terrain } from '../sim/defs.ts';
 import { WORLD } from '../sim/levels.ts';
 import { canBuyAny, canUpgrade, chestCount } from '../sim/meta.ts';
+import { saveNow, state as saving } from '../store.ts';
+import { look, versionLine } from '../version.ts';
 import { canInstall, install, isIos } from '../install.ts';
 import { medalLine } from '../sim/game.ts';
 import type { Building, Game, Tile } from '../sim/game.ts';
@@ -11,7 +13,7 @@ import { icon } from './icons.ts';
 
 export interface Hooks {
   build(t: Tile, k: BKind): void; preview(t: Tile | null, k: BKind | null): void; raise(t: Tile): void; upgrade(b: Building, spec?: string): void; sell(b: Building): void; mend(): void; close(): void;
-  night(): void; assault(): void; dive(): void; ult(): void; pause(): void; resume(): void; quit(): void; begin(): void; tab(t: string): void; code(): string; check(t: string): { bad: boolean; line: string }; use(t: string): void; cont(): void; set(): void; tap(): void; no(): void;
+  night(): void; assault(): void; dive(): void; ult(): void; pause(): void; resume(): void; quit(): void; begin(): void; tab(t: string): void; code(): string; check(t: string): { bad: boolean; line: string }; use(t: string): Promise<boolean>; fix(): void; cont(): void; set(): void; tap(): void; no(): void;
   thumb(k: BKind | 'keep' | EKind | Terrain, l?: number, s?: string): string;
 }
 const $ = (h: string) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -168,15 +170,36 @@ export class UI {
   private settings() { const p = this.p; return `<div class="set"><label for="sM">Music<input id="sM" type="range" min="0" max="1" step=".05" value="${p.music}"></label><label for="sS">Sounds<input id="sS" type="range" min="0" max="1" step=".05" value="${p.sfx}"></label><label for="sK">Screen shake<input id="sK" type="checkbox" ${p.shake ? 'checked' : ''}></label><label for="sF">Bright flashes<input id="sF" type="checkbox" ${p.flash ? 'checked' : ''}></label></div>`; }
   private bindSettings(m: HTMLElement) { const v = (i: string) => m.querySelector('#' + i) as HTMLInputElement, f = () => { this.p.music = +v('sM').value; this.p.sfx = +v('sS').value; this.p.shake = v('sK').checked; this.p.flash = v('sF').checked; this.h.set(); }; ['sM', 'sS', 'sK', 'sF'].forEach(i => v(i).addEventListener('input', f)); }
 
-  settingsSheet() { const m = this.pop(`<h1>Settings</h1>${this.settings()}<button class="big alt mv">Move my progress</button><button class="big ok2">Done</button>`); m.classList.add('solid'); this.bindSettings(m); m.querySelector('.ok2')!.addEventListener('click', () => { this.h.tap(); this.closeModal(); }); m.querySelector('.mv')!.addEventListener('click', () => { this.h.tap(); this.moveSheet(); }); }
+  private savedLine() { if (!saving.ok) return 'Not saved'; if (!saving.at) return 'Nothing to save yet'; const d = new Date(saving.at), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return `Saved ${d.toDateString() === new Date().toDateString() ? `today at ${t}` : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${t}`}`; }
+  settingsSheet() {
+    const m = this.pop(`<h1>Settings</h1>${this.settings()}<div class="set kv"><div><span class="sv">${this.savedLine()}</span><button class="big alt sn">Save now</button></div><div><span class="vr">${versionLine()}</span>${self === top ? '<button class="big alt up2">Look for update</button>' : ''}</div></div><div class="tiny" style="width:min(400px,100%)"><button class="big alt mv">Move my progress</button><button class="big ok2">Done</button></div>`); m.classList.add('solid'); this.bindSettings(m);
+    m.querySelector('.ok2')!.addEventListener('click', () => { this.h.tap(); this.closeModal(); }); m.querySelector('.mv')!.addEventListener('click', () => { this.h.tap(); this.moveSheet(); });
+    m.querySelector('.sn')!.addEventListener('click', async () => { this.h.tap(); const l = m.querySelector('.sv')!; l.textContent = 'Saving…'; l.textContent = await saveNow() ? `${this.savedLine()}, and checked` : 'Could not save'; });
+    m.querySelector('.up2')?.addEventListener('click', async e => {
+      const b = e.target as HTMLButtonElement, l = m.querySelector('.vr')!; this.h.tap(); b.disabled = true; l.textContent = 'Looking…'; const r = await look(); if (!m.isConnected) return;
+      if (r === 'new') { l.textContent = 'Updating…'; if (await saveNow()) { location.reload(); return; } l.textContent = 'Could not save your game first, so nothing was changed'; } else l.textContent = r === 'same' ? `${versionLine()} is the newest` : r === 'soon' ? 'A new version is on its way. Try again in a minute' : 'No internet right now'; b.disabled = false;
+    });
+  }
+  /** Progress as a file; a tablet's share sheet where there is one. */
+  private async file() { const f = new File([this.h.code()], 'wyrmlight-save.txt', { type: 'text/plain' }); if (isIos && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch { return false; } } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true; }
   /** Progress lives in one browser; this carries it to another. */
   moveSheet() {
-    const m = this.pop(`<h1>Move my progress</h1><p>Copy it here, then paste it in the other place. A castle in progress stays behind.</p><button class="big cp">Copy my progress</button><label class="pst" for="code">Paste progress here<textarea id="code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label><p class="msg" role="status"></p><div class="tiny" style="width:min(400px,100%)"><button class="big alt bk2">Back</button><button class="big use" disabled>Use it</button></div>`); m.classList.add('solid');
-    const t = m.querySelector('textarea')!, u = m.querySelector('.use') as HTMLButtonElement, msg = m.querySelector('.msg')!; let sure = false;
-    t.addEventListener('input', () => { u.disabled = !t.value.trim(); sure = false; u.textContent = 'Use it'; msg.textContent = ''; }); m.querySelector('.bk2')!.addEventListener('click', () => { this.h.tap(); this.settingsSheet(); });
+    const m = this.pop(`<h1>Move my progress</h1><p>Copy it or save a file here, then paste or open it in the other place.</p><div class="tiny" style="width:min(400px,100%)"><button class="big cp">Copy</button><button class="big fl2">Save a file</button></div><label class="pst" for="code">Paste progress here<textarea id="code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label><button class="big alt of">Open a file</button><input class="hide" type="file" accept=".txt,text/plain" aria-label="Open a file"><p class="msg" role="status"></p><div class="tiny" style="width:min(400px,100%)"><button class="big alt bk2">Back</button><button class="big use" disabled>Use it</button></div>`); m.classList.add('solid');
+    const t = m.querySelector('textarea')!, u = m.querySelector('.use') as HTMLButtonElement, msg = m.querySelector('.msg')!, inp = m.querySelector('input')!; let sure = false;
+    const typed = () => { u.disabled = !t.value.trim(); sure = false; u.textContent = 'Use it'; msg.textContent = ''; }; t.addEventListener('input', typed); m.querySelector('.bk2')!.addEventListener('click', () => { this.h.tap(); this.settingsSheet(); });
     m.querySelector('.cp')!.addEventListener('click', async () => { this.h.tap(); const c = this.h.code(); try { await navigator.clipboard.writeText(c); msg.textContent = 'Copied. Paste it in the other place.'; } catch { t.value = c; t.focus(); t.select(); msg.textContent = 'Select all of this text and copy it.'; } });
-    u.addEventListener('click', () => { const e = this.h.check(t.value); if (e.bad) { msg.textContent = 'That is not Wyrmlight progress. Copy all of it and try again.'; this.h.no(); return; } if (!sure) { sure = true; msg.textContent = `${e.line} It replaces what is here.`; u.textContent = 'Replace'; return; } this.h.use(t.value); });
+    m.querySelector('.fl2')!.addEventListener('click', async () => { this.h.tap(); if (await this.file()) msg.textContent = 'Saved as wyrmlight-save.txt.'; }); m.querySelector('.of')!.addEventListener('click', () => { this.h.tap(); inp.click(); });
+    const use = async () => { const e = this.h.check(t.value); if (e.bad) { msg.textContent = 'That is not Wyrmlight progress. Copy all of it and try again.'; this.h.no(); return; } if (!sure) { sure = true; msg.textContent = `${e.line} It replaces what is here.`; u.textContent = 'Replace'; return; } if (!await this.h.use(t.value)) msg.textContent = 'Could not save it here, so nothing was changed.'; };
+    u.addEventListener('click', () => void use()); inp.addEventListener('change', async () => { const f = inp.files?.[0]; if (!f) return; t.value = (await f.text()).slice(0, 2e6); inp.value = ''; typed(); void use(); });
   }
+  private warnEl: HTMLElement | null = null;
+  /** Stays on screen for as long as saving fails. */
+  warn(on: boolean) { if (on === !!this.warnEl) return; this.warnEl?.remove(); this.warnEl = null; if (on) { this.warnEl = $('<button id="warn" role="alert">Your progress is not being saved. Tap here.</button>'); this.root.append(this.warnEl); this.warnEl.addEventListener('click', () => this.h.fix()); } }
+  failSheet(done: () => void) {
+    const m = this.pop('<h1>Not saving</h1><p>This browser has no room left, or does not allow games to save. Keep a file now, so nothing is lost.</p><p class="msg" role="status"></p><div class="tiny" style="width:min(400px,100%)"><button class="big alt ag">Try again</button><button class="big fl2">Save a file</button></div><button class="big alt ok2">Keep playing</button>'); m.classList.add('solid'); const msg = m.querySelector('.msg')!;
+    m.querySelector('.ag')!.addEventListener('click', async () => { this.h.tap(); msg.textContent = 'Trying…'; msg.textContent = await saveNow() ? 'Saved. All is well again.' : 'Still not saving.'; }); m.querySelector('.fl2')!.addEventListener('click', async () => { this.h.tap(); if (await this.file()) msg.textContent = 'Open it later under Settings, Move my progress.'; }); m.querySelector('.ok2')!.addEventListener('click', () => { this.h.tap(); done(); });
+  }
+  staleSheet() { if (this.root.querySelector('#stale')) return; const m = $('<div class="modal solid" id="stale" role="alertdialog"><h1>A newer game exists</h1><p>You played in another window after this one. Load that game, so nothing newer is lost.</p><button class="big">Load the newest</button></div>'); this.root.append(m); m.querySelector('.big')!.addEventListener('click', () => location.reload()); }
   async installSheet() {
     const steps = await install(); if (!steps) return; const p = this.p, some = p.runs > 0 || Object.keys(p.levels).length > 0;
     const m = this.pop(`<h1>Install Wyrmlight</h1><ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}${isIos && some ? '<li>Bring your progress along: copy it now, then paste it in the installed game, under Settings.</li>' : ''}</ol>${isIos && some ? '<button class="big alt cp">Copy my progress</button>' : ''}<button class="big ok2">Done</button>`); m.classList.add('solid');
